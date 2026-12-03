@@ -13134,6 +13134,9 @@ body.plus-open .dock-item-btn.is-center-plus svg{transform:rotate(45deg)}
     function mkPassVerifiedAnim() { return Promise.resolve(); }
 
     const demoSlug = (t) => String(t).toLowerCase().replace(/&/g, "and").replace(/['’]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+    // nama file cover pendek untuk judul yang covernya sebelumnya tidak muncul: taruh [kode].webp sejajar file html ini
+    const DEMO_SHORT = { "Wildfire": "wi", "Twisted Games": "tg", "Twisted Hate": "th", "Throne of Glass": "to", "A Good Girl's Guide to Murder": "gg", "A Court of Mist and Fury": "cm", "A Court of Silver Flames": "cs" };
+    const demoCoverUrls = (t) => (DEMO_SHORT[t] ? [DEMO_COVER_BASE + DEMO_SHORT[t] + ".webp"] : []).concat(DEMO_COVER_BASE + demoSlug(t) + ".webp");
     const DG = { RT: "Romantasy", YA: "Young Adult (YA)", CR: "Contemporary Romance", RC: "Rom-Com", DR: "Dark Romance", SR: "Sports Romance", NA: "New Adult", PT: "Psychological Thriller", MM: "Murder Mystery / Whodunit", SU: "Suspense", HF: "Historical Fiction", HFan: "High Fantasy", FT: "Fairy Tale Retelling", DF: "Dark Fantasy", LQ: "LGBTQ+ / Queer Fiction", OF: "Office / Workplace Romance", PS: "Paranormal / Supernatural", TM: "Tragedy / Melodrama", AA: "Action / Adventure", PA: "Post-Apocalyptic", CA: "Coming of Age", MY: "Mythology & Folklore Retelling", DY: "Dystopian", SL: "Small Town Romance" };
     const DT = { E2L: "Enemies to Lovers", F2L: "Friends to Lovers", R2L: "Rivals to Lovers", SB: "Slow Burn", MP: "Idiots in Love / Mutual Pining", FB: "Forbidden Love", SCh: "Second Chance", GS: "Grumpy x Sunshine", OA: "Opposites Attract", MG: "Morally Grey Hero", FM: "Fated Mates / Soulmates", FP: "Forced Proximity", FD: "Fake Dating / Fake Relationship", MC: "Marriage of Convenience", BG: "Bodyguard / Protector", LT: "Love Triangle", FF: "Found Family", HC: "Hurt / Comfort", AH: "Angst with a Happy Ending", HA: "Heavy Angst / Tragedy", RV: "Revenge / Vengeance", SI: "Secret Identity", CO: "Chosen One", SR: "Secret Relationship", BC: "Black Cat x Golden Retriever", SP: "Single Parent" };
     const DFMT = { H: "Hardcover", P: "Paperback", E: "E-Book", A: "Audiobook" };
@@ -13235,17 +13238,59 @@ body.plus-open .dock-item-btn.is-center-plus svg{transform:rotate(45deg)}
     function demoProbe(url) {
       return new Promise((res) => { const im = new Image(), t = setTimeout(() => res(false), 4000); im.onload = () => { clearTimeout(t); res(im.naturalWidth > 1); }; im.onerror = () => { clearTimeout(t); res(false); }; im.src = url; });
     }
+    // Rak demo: campur spine, buku tiduran (stack), cover menghadap depan, plus 4-7 ornamen per rak.
+    // Dipanggil saat seed pertama DAN sekali untuk demo lama yang rak-nya masih tersimpan polos (flag markd_demo_shelfv).
+    function demoSeedShelf() {
+      try {
+        const cov = new Set(["Fourth Wing", "Iron Flame", "Onyx Storm", "A Court of Thorns and Roses", "A Court of Mist and Fury", "Twisted Games", "The Seven Husbands of Evelyn Hugo", "Verity", "Powerless", "Divine Rivals", "The Cruel Prince", "Babel", "Book Lovers", "Happy Place"]);
+        const stk = new Set(["The Silent Patient", "Icebreaker", "Wildfire", "Beach Read", "It Ends with Us", "Twisted Hate", "The Housemaid", "The Housemaid's Secret", "The Housemaid Is Watching", "A Good Girl's Guide to Murder", "Good Girl, Bad Blood", "Ruthless Vows", "The Wicked King", "Keeping 13", "Ugly Love", "Things We Never Got Over"]);
+        shP.mode = {}; booksData.forEach((bk) => { shP.mode[bk.id] = cov.has(bk.title) ? "cover" : stk.has(bk.title) ? "stack" : "spine"; });
+        const mkOrder = (list, ids, pos) => { const t = list.map((bk) => "b" + bk.id); pos.forEach((p, i) => t.splice(Math.min(p, t.length), 0, "o:" + ids[i] + ":d" + i)); return t; };
+        shP.orders = shP.orders || {};
+        // tab All: persis seperti referensi (4 rak). Tumpukan: urutan dari BAWAH ke ATAS. Ornamen nangkring di atas tumpukan = free (on)
+        const SP = (t) => [t, "spine"], CV = (t) => [t, "cover"], ST = (...ts) => ts.map((t) => [t, "stack"]);
+        const ref = [
+          SP("Ugly Love"), SP("Icebreaker"), ...ST("A Court of Frost and Starlight", "Once Upon a Broken Heart", "Twisted Lies"), SP("Binding 13"), SP("Things We Never Got Over"), "o:51:d0",
+          CV("Keeping 13"), ...ST("Reckless", "Happy Place"), SP("Good Girl, Bad Blood"), ...ST("A Court of Thorns and Roses", "A Court of Mist and Fury", "A Court of Silver Flames"),
+          CV("The Silent Patient"), SP("The Ballad of Never After"), ...ST("Iron Flame", "A Court of Wings and Ruin", "Book Lovers"), "o:42:d3",
+          "o:24:d4", ...ST("The Wicked King", "Throne of Glass", "Powerless"), CV("Beach Read"), SP("Ruthless Vows")
+        ];
+        const idOf = (t) => { const b = booksData.find((x) => x.title === t); return b ? b.id : null; };
+        const ordAll = [], used = new Set();
+        ref.forEach((it) => {
+          if (typeof it === "string") { ordAll.push(it); return; }
+          const id = idOf(it[0]); if (id == null) return;
+          shP.mode[id] = it[1]; ordAll.push("b" + id); used.add(id);
+        });
+        shBooks("all").forEach((bk) => { if (!used.has(bk.id)) ordAll.push("b" + bk.id); });
+        shP.orders["all"] = ordAll;
+        shP.free = shP.free || {};
+        const onTop = (t) => "b" + idOf(t);
+        shP.free["all"] = {
+          "o:32:d1": { r: 1, fx: 0.37, dy: 0, on: onTop("Happy Place"), ox: 0, z: "f" },
+          "o:6:d2": { r: 2, fx: 0.5, dy: 0, on: onTop("Book Lovers"), ox: 0, z: "f" }
+        };
+        shP.orders["read"] = mkOrder(shBooks("read"), [12, 28, 20, 44, 5, 33], [2, 8, 14, 20, 26, 32]);
+        shP.orders["reading"] = mkOrder(shBooks("reading"), [2, 24, 13, 33, 45], [1, 3, 5, 7, 9]);
+        shP.orders["tbr"] = mkOrder(shBooks("tbr"), [16, 36, 21, 10, 40], [1, 3, 5, 7, 9]);
+        userShelves.forEach((nm) => { const l = shBooks("c:" + nm); if (l.length) shP.orders["c:" + nm] = mkOrder(l, [9, 30, 19, 40, 14], [1, 3, 6, 9, 12]); });
+        shP.orn = true; shSave();
+      } catch (e) { console.warn("shelf layout failed:", e); }
+      try { localStorage.setItem("markd_demo_shelfv", "3"); } catch (_) {}
+    }
+
     async function demoSeedLibrary() {
       const D = (d) => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
       const addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
       const disp = (d) => d.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
       const today = new Date(); today.setHours(0, 0, 0, 0);
       let sd = 11; const rnd = () => (sd = (sd * 1664525 + 1013904223) >>> 0) / 4294967296;
-      const pal = SH_PAL, noCover = new Set(["Wildfire", "Throne of Glass"]);
+      const pal = SH_PAL;
 
       // cover check: kalau /demo-covers/[slug].webp ada, pakai. Kalau tidak, cover gradient + judul.
       const all = [...DEMO_2026, ...DEMO_2025, ...DEMO_READING, ...DEMO_TBR, ...DEMO_LOANS];
-      const ok = await Promise.all(all.map((r) => noCover.has(r[0]) ? Promise.resolve(false) : demoProbe(DEMO_COVER_BASE + demoSlug(r[0]) + ".webp")));
+      // 7 judul ini dicari dulu dengan nama pendek (mis. wi.webp), kalau tidak ada baru nama slug panjang
+      const ok = await Promise.all(all.map(async (r) => { for (const u of demoCoverUrls(r[0])) { if (await demoProbe(u)) return u; } return ""; }));
       const okMap = new Map(all.map((r, i) => [r[0], ok[i]]));
 
       resetInMemoryLibraryToCleanState();
@@ -13259,7 +13304,7 @@ body.plus-open .dock-item-btn.is-center-plus svg{transform:rotate(45deg)}
         const b = {
           id: 7001 + i, title: r[0], author: r[1], pages: r[2], currentPage: 0, startedDate: "", status, shelves: [...new Set(shelves)], rating: 0,
           updatedAt: Math.floor(Date.now() / 1000) - i * 3600, addedAt: Math.floor(Date.now() / 1000) - i * 7200, gradient: `linear-gradient(155deg,${c1},${c2})`,
-          coverUrl: okMap.get(r[0]) ? DEMO_COVER_BASE + demoSlug(r[0]) + ".webp" : (noCover.has(r[0]) ? "" : createBookCoverSvg(r[0], r[1], c1, c2, "#D9A14A")),
+          coverUrl: okMap.get(r[0]) || createBookCoverSvg(r[0], r[1], c1, c2, "#D9A14A"),
           isLightCover: false, synopsis: r[10] || "", spiceLevel: r[7] || 0, genres, tropes, series: r[3], seriesNum: r[4] || 0, readLogs: [],
           selectedFormat: web ? "Read Online" : DFMT[r[9]] || "Paperback", selectedStoryType: r[0] === "Heartstopper" ? "Comic" : web ? "Web Novel" : "Book", selectedApp: r[9] === "E" ? (web ? "Website" : "Kindle") : r[9] === "A" ? "Audible" : "",
           unit, editionInfo: { publisher: "", isbn: "", language: "English", publishedYear: "" }, reviews: [], quotes: []
@@ -13318,20 +13363,7 @@ body.plus-open .dock-item-btn.is-center-plus svg{transform:rotate(45deg)}
       calendarYear = today.getFullYear(); calendarMonth = today.getMonth();
       userCustomAvatarDataUrl = ""; userBannerDataUrl = "";
       try { localStorage.removeItem("markd_c_user_avatar"); localStorage.removeItem("markd_c_user_banner"); } catch (_) {}
-      // Rak: campur spine, buku tiduran (stack), cover menghadap depan, plus ornamen di tiap rak
-      try {
-        const cov = new Set(["Fourth Wing", "Iron Flame", "Onyx Storm", "A Court of Thorns and Roses", "A Court of Mist and Fury", "Twisted Games", "The Seven Husbands of Evelyn Hugo", "Verity", "Powerless", "Divine Rivals", "The Cruel Prince", "Babel", "Book Lovers", "Happy Place"]);
-        const stk = new Set(["The Silent Patient", "Icebreaker", "Wildfire", "Beach Read", "It Ends with Us", "Twisted Hate", "The Housemaid", "The Housemaid's Secret", "The Housemaid Is Watching", "A Good Girl's Guide to Murder", "Good Girl, Bad Blood", "Ruthless Vows", "The Wicked King", "Keeping 13", "Ugly Love", "Things We Never Got Over"]);
-        shP.mode = {}; booksData.forEach((bk) => { shP.mode[bk.id] = cov.has(bk.title) ? "cover" : stk.has(bk.title) ? "stack" : "spine"; });
-        const mkOrder = (list, ids, pos) => { const t = list.map((bk) => "b" + bk.id); pos.forEach((p, i) => t.splice(Math.min(p, t.length), 0, "o:" + ids[i] + ":d" + i)); return t; };
-        shP.orders = shP.orders || {};
-        shP.orders["all"] = mkOrder(shBooks("all"), [3, 14, 22, 31, 41, 6, 25], [2, 7, 12, 18, 23, 28, 34]);
-        shP.orders["read"] = mkOrder(shBooks("read"), [12, 28, 20, 44, 5, 33], [2, 8, 14, 20, 26, 32]);
-        shP.orders["reading"] = mkOrder(shBooks("reading"), [2, 24], [1, 4]);
-        shP.orders["tbr"] = mkOrder(shBooks("tbr"), [16, 36, 21], [1, 4, 8]);
-        userShelves.forEach((nm) => { const l = shBooks("c:" + nm); if (l.length) shP.orders["c:" + nm] = mkOrder(l, [9, 30, 19, 40], [1, 4, 7, 10]); });
-        shP.orn = true; shSave();
-      } catch (e) { console.warn("shelf layout failed:", e); }
+      demoSeedShelf();
       mpDataVer++;
       try { recalculateStats(); } catch (e) { console.warn(e); }
     }
@@ -13366,6 +13398,7 @@ body.plus-open .dock-item-btn.is-center-plus svg{transform:rotate(45deg)}
       resetInMemoryLibraryToCleanState();
       try { const g = await guestLoad(); if (g) applyHydratedLibraryPayload(g); } catch (er) { console.warn("local library load failed:", er); }
       if (!booksData.length) { await demoSeedLibrary(); try { guestFlushNow(); } catch (_) {} }
+      else if (lsGet("markd_demo_shelfv") !== "3") { try { demoSeedShelf(); } catch (e) { console.warn(e); } }
       const name = localStorage.getItem("markd_c_user_name");
       if (name && lsGet("markd_c_onboarded") === "1") enterApp(name);
       else { mkSplashEnd(); OB.name = name || ""; obStart(); }
@@ -22988,5 +23021,182 @@ body:has(#book-detail-view[style*="display: flex"]) #sh-dice-fab{visibility:hidd
 <style id="markd-fixes-r3">
 .ss-nt-spine .sh-book:not(.sh-lie) span,.ss-nt-lie .sh-lie span{display:none!important}
 </style>
+<!-- ===== OPENING PROMO: slim sticky bar + countdown + compact plans popup (self-contained; edit PR_END / PLANS below) ===== -->
+<style>
+/* Colours come from the app's own readable-pair tokens (--rc-*, --mp-*, --cream-*), so it stays legible in every Daylight and Nightfall theme. */
+.pr-bar{position:sticky;top:0;z-index:40;flex:none;display:flex;align-items:center;gap:4px;min-height:42px;padding:0 6px 0 0;padding-top:env(safe-area-inset-top,0px);box-sizing:content-box;
+  background:linear-gradient(120deg,var(--rc-hero-a,#26140D),var(--rc-hero-b,var(--rc-hero-a,#4E2C1E)));color:var(--rc-hero-fg,#FAF4EB);font-family:var(--font-body);
+  border-bottom:1px solid rgba(var(--rc-hero-fg-rgb,250,244,235),.2);box-shadow:0 6px 16px -10px rgba(0,0,0,.55)}
+.pr-bar[hidden]{display:none}
+.pr-main{all:unset;box-sizing:border-box;flex:1;min-width:0;display:flex;align-items:center;gap:9px;padding:0 6px 0 14px;min-height:42px;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.pr-main:focus-visible{outline:2px solid var(--rc-pop,#D9A14A);outline-offset:-3px}
+.pr-dot{flex:none;width:7px;height:7px;border-radius:50%;background:var(--rc-pop,#D9A14A);animation:prBlink 1.8s ease-in-out infinite}
+@keyframes prBlink{0%,100%{opacity:1}50%{opacity:.35}}
+.pr-msg{flex:1;min-width:0;font-size:12.5px;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pr-msg b{font-weight:800;letter-spacing:.01em}
+.pr-msg i{font-style:normal;color:var(--rc-pop,#D9A14A);font-weight:800}
+.pr-time{flex:none;font-size:11.5px;font-weight:800;font-variant-numeric:tabular-nums;padding:5px 9px;border-radius:999px;background:rgba(var(--rc-hero-fg-rgb,250,244,235),.14);white-space:nowrap}
+.pr-chev{flex:none;opacity:.7;font-size:15px;line-height:1}
+.pr-x{flex:none;width:30px;height:30px;display:grid;place-items:center;border:0;border-radius:50%;background:transparent;color:var(--rc-hero-fg,#FAF4EB);opacity:.72;font-size:17px;line-height:1;cursor:pointer;font-family:inherit}
+.pr-x:hover{opacity:1;background:rgba(var(--rc-hero-fg-rgb,250,244,235),.14)}
+.pr-x:focus-visible{outline:2px solid var(--rc-pop,#D9A14A)}
+@media (max-width:360px){.pr-msg{font-size:11.5px}.pr-time{font-size:10.5px;padding:4px 7px}.pr-main{padding-left:10px;gap:7px}}
+/* popup: a compact dialog, not a full sheet */
+#pr-pop{position:fixed;inset:0;z-index:9600;display:none;align-items:center;justify-content:center;box-sizing:border-box;padding:max(16px,env(safe-area-inset-top,0px)) 16px max(16px,env(safe-area-inset-bottom,0px));background:rgba(0,0,0,.5);-webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px)}
+#pr-pop.open{display:flex;animation:prFade .16s ease-out}
+@keyframes prFade{from{opacity:0}to{opacity:1}}
+@keyframes prPop{from{transform:translateY(10px) scale(.97);opacity:0}to{transform:none;opacity:1}}
+.pr-card{width:100%;max-width:392px;max-height:calc(100vh - 32px);max-height:calc(100dvh - 32px);display:flex;flex-direction:column;overflow:hidden;background:var(--cream-bg,#FAF4EB);color:var(--choco-deep,#26140D);font-family:var(--font-body);border-radius:24px;border:1px solid var(--border-soft,rgba(38,20,13,.12));box-shadow:0 30px 70px -20px rgba(0,0,0,.65);animation:prPop .2s cubic-bezier(.2,.8,.2,1)}
+.pr-hd{flex:none;display:flex;align-items:flex-start;justify-content:space-between;gap:10px;padding:16px 14px 0 18px}
+.pr-pe{font-size:10px;font-weight:800;letter-spacing:.14em;text-transform:uppercase;color:rgba(var(--choco-deep-rgb,38,20,13),.78);line-height:1.5}
+.pr-pe b{display:block;font-size:11px;letter-spacing:.04em;font-variant-numeric:tabular-nums;color:var(--choco-deep,#26140D)}
+.pr-close{flex:none;width:36px;height:36px;border:0;border-radius:50%;display:grid;place-items:center;background:rgba(var(--choco-deep-rgb,38,20,13),.09);color:var(--choco-deep,#26140D);font-size:20px;line-height:1;cursor:pointer;font-family:inherit}
+.pr-close:focus-visible,.pr-buy:focus-visible{outline:2px solid var(--mp-primary,#C85A44);outline-offset:2px}
+.pr-bd{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:2px 18px 18px}
+.pr-ph{font-family:var(--font-display);font-size:26px;line-height:1.05;font-weight:400;margin:2px 0 3px;letter-spacing:-.01em}
+.pr-ph em{font-style:italic;color:var(--choco-deep,#26140D);opacity:.72}
+.pr-pp{margin:0 0 12px;font-size:12.5px;line-height:1.45;color:rgba(var(--choco-deep-rgb,38,20,13),.78)}
+.pr-plans{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-bottom:14px}
+.pr-plan{position:relative;display:flex;flex-direction:column;border-radius:18px;padding:13px 12px 12px;background:var(--cream-card,#FFFDF9);color:var(--choco-deep,#26140D);border:1px solid var(--border-soft,rgba(38,20,13,.09))}
+.pr-plan.life{background:linear-gradient(150deg,var(--rc-hero-a,#26140D),var(--rc-hero-b,var(--rc-hero-a,#4E2C1E)));color:var(--rc-hero-fg,#FAF4EB);border-color:rgba(var(--rc-hero-fg-rgb,250,244,235),.25)}
+.pr-ribbon{position:absolute;top:-9px;right:10px;padding:2px 8px;border-radius:999px;background:var(--rc-pop,#D9A14A);color:var(--rc-hero-a,#26140D);font-size:9px;font-weight:800;letter-spacing:.07em;text-transform:uppercase}
+.pr-ph2{display:flex;align-items:center;justify-content:space-between;gap:6px}
+.pr-pn{font-size:11.5px;font-weight:800;letter-spacing:.07em;text-transform:uppercase}
+.pr-poff{padding:2px 7px;border-radius:999px;background:rgba(var(--choco-deep-rgb,38,20,13),.1);font-size:9.5px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;white-space:nowrap}
+.life .pr-poff{background:var(--rc-pop,#D9A14A);color:var(--rc-hero-a,#26140D)}
+.pr-pr{display:flex;align-items:baseline;flex-wrap:wrap;gap:0 6px;margin:7px 0 1px}
+.pr-pr strong{font-family:var(--font-display);font-size:32px;line-height:1.05;font-weight:400;letter-spacing:-.01em}
+.pr-pr s{font-size:12.5px;opacity:.6;text-decoration-thickness:1.5px;text-decoration-color:currentColor}
+.pr-per{font-size:11px;opacity:.7;margin-bottom:6px}
+.pr-pd{flex:1;font-size:11.5px;line-height:1.4;opacity:.8;margin:0 0 10px}
+.pr-buy{width:100%;border:0;border-radius:12px;padding:10px 8px;font:800 12.5px var(--font-body);cursor:pointer;background:var(--choco-deep,#26140D);color:var(--cream-bg,#FAF4EB)}
+.life .pr-buy{background:var(--rc-pop,#D9A14A);color:var(--rc-hero-a,#26140D)}
+.pr-buy:active{transform:scale(.98)}
+.pr-h3{font-size:9.5px;font-weight:800;letter-spacing:.14em;text-transform:uppercase;color:rgba(var(--choco-deep-rgb,38,20,13),.78);margin:0 0 8px}
+.pr-feat{display:grid;gap:7px;margin:0 0 10px;padding:0;list-style:none}
+.pr-feat li{display:flex;gap:10px;align-items:flex-start;padding:9px 11px;border-radius:14px;background:var(--cream-card,#FFFDF9);border:1px solid var(--border-soft,rgba(38,20,13,.09))}
+.pr-feat li.hl{border-color:var(--choco-deep,#26140D)}
+.pr-ic{flex:none;width:30px;height:30px;border-radius:10px;display:grid;place-items:center;background:rgba(var(--choco-deep-rgb,38,20,13),.09);color:var(--choco-deep,#26140D)}
+.hl .pr-ic{background:var(--choco-deep,#26140D);color:var(--cream-bg,#FAF4EB)}
+.pr-feat b{display:block;font-size:12.5px;line-height:1.3;margin-bottom:1px}
+.pr-feat p{margin:0;font-size:11.5px;line-height:1.4;color:rgba(var(--choco-deep-rgb,38,20,13),.78)}
+.pr-tag{display:inline-block;margin-left:5px;padding:1px 6px;border-radius:999px;background:var(--choco-deep,#26140D);color:var(--cream-bg,#FAF4EB);font-size:8.5px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;vertical-align:1px}
+.pr-note{min-height:16px;margin:0 0 4px;text-align:center;font-size:11.5px;font-weight:700;color:var(--choco-deep,#26140D)}
+.pr-fine{margin:0;text-align:center;font-size:10.5px;color:rgba(var(--choco-deep-rgb,38,20,13),.78)}
+@media (max-width:340px){.pr-plans{grid-template-columns:1fr}}
+@media (prefers-reduced-motion:reduce){.pr-dot,#pr-pop.open,.pr-card{animation:none}}
+</style>
+<script>
+(function () {
+  // ======== PROMO CONFIG: edit these ========
+  var PR_END = new Date("2026-12-17T23:59:59"); // 14 days from Dec 3, 2026 (viewer's local time)
+  var PLANS = {
+    yearly:   { name: "Yearly",   was: 30, now: 14.99, per: "per year, billed yearly" },
+    lifetime: { name: "Lifetime", was: 80, now: 45.99, per: "one-time payment" }
+  };
+  // ==========================================
+  var money = function (n) { return "$" + (n % 1 ? n.toFixed(2) : String(n)); };
+  var off = function (p) { return Math.floor((1 - p.now / p.was) * 100); }; // yearly 50%, lifetime 42%
+  var pad = function (n) { return n < 10 ? "0" + n : "" + n; };
+  var y = PLANS.yearly, l = PLANS.lifetime, top = Math.max(off(y), off(l));
+  if (Date.now() >= PR_END.getTime()) return;
+  var hv = document.getElementById("home-view");
+  if (!hv) return;
+  var endTxt = PR_END.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  var ico = {
+    spark: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 17v4M17 19h4"/></svg>',
+    up: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg>',
+    wrench: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z"/></svg>'
+  };
+
+  // ---- slim sticky bar (first child of the scrolling Home view) ----
+  var b = document.createElement("div");
+  b.className = "pr-bar"; b.id = "pr-banner"; b.setAttribute("role", "region"); b.setAttribute("aria-label", "Opening promo");
+  b.innerHTML =
+    '<button type="button" class="pr-main" id="pr-open" aria-haspopup="dialog" aria-controls="pr-pop">' +
+      '<i class="pr-dot"></i>' +
+      '<span class="pr-msg"><b>Opening promo</b> \u00B7 up to <i>' + top + '% off</i></span>' +
+      '<span class="pr-time" id="pr-time" role="timer" aria-label="Time left on opening promo">--</span>' +
+      '<span class="pr-chev" aria-hidden="true">\u203A</span>' +
+    '</button>' +
+    '<button type="button" class="pr-x" id="pr-x" aria-label="Hide promo bar">\u00D7</button>';
+  hv.insertBefore(b, hv.firstChild);
+
+  // ---- compact popup ----
+  var pop = document.createElement("div");
+  pop.id = "pr-pop"; pop.setAttribute("role", "dialog"); pop.setAttribute("aria-modal", "true"); pop.setAttribute("aria-labelledby", "pr-ph");
+  pop.innerHTML =
+    '<div class="pr-card">' +
+      '<div class="pr-hd">' +
+        '<div class="pr-pe">Opening promo<b id="pr-pe-t">--</b></div>' +
+        '<button type="button" class="pr-close" id="pr-close" aria-label="Close">\u00D7</button>' +
+      '</div>' +
+      '<div class="pr-bd">' +
+        '<h2 class="pr-ph" id="pr-ph">Yearly or Lifetime? <em>Pick your pace.</em></h2>' +
+        '<p class="pr-pp">Same Markd., same cozy shelf. Only how long you stay differs.</p>' +
+        '<div class="pr-plans">' +
+          '<div class="pr-plan">' +
+            '<div class="pr-ph2"><span class="pr-pn">' + y.name + '</span><span class="pr-poff">' + off(y) + '% off</span></div>' +
+            '<div class="pr-pr"><strong>' + money(y.now) + '</strong><s>' + money(y.was) + '</s></div>' +
+            '<div class="pr-per">' + y.per + '</div>' +
+            '<p class="pr-pd">Stay as long as you renew. A great way to start.</p>' +
+            '<button type="button" class="pr-buy" data-plan="yearly">Get Yearly</button>' +
+          '</div>' +
+          '<div class="pr-plan life">' +
+            '<span class="pr-ribbon">Best value</span>' +
+            '<div class="pr-ph2"><span class="pr-pn">' + l.name + '</span><span class="pr-poff">' + off(l) + '% off</span></div>' +
+            '<div class="pr-pr"><strong>' + money(l.now) + '</strong><s>' + money(l.was) + '</s></div>' +
+            '<div class="pr-per">' + l.per + '</div>' +
+            '<p class="pr-pd">Pay once, keep it for good. No renewals.</p>' +
+            '<button type="button" class="pr-buy" data-plan="lifetime">Get Lifetime</button>' +
+          '</div>' +
+        '</div>' +
+        '<div class="pr-h3">In both plans</div>' +
+        '<ul class="pr-feat">' +
+          '<li class="hl"><span class="pr-ic">' + ico.spark + '</span><div><b>A different recap, every year<span class="pr-tag">Always new</span></b><p>Never a repeat. Each year gets its own fresh look.</p></div></li>' +
+          '<li><span class="pr-ic">' + ico.up + '</span><div><b>Every future update</b><p>New features as Markd. grows.</p></div></li>' +
+          '<li><span class="pr-ic">' + ico.wrench + '</span><div><b>Monthly micro-updates</b><p>Small monthly releases to keep the app steady and smooth.</p></div></li>' +
+        '</ul>' +
+        '<p class="pr-note" id="pr-note" aria-live="polite"></p>' +
+        '<p class="pr-fine">Opening prices end ' + endTxt + '. Regular prices return after.</p>' +
+      '</div>' +
+    '</div>';
+  document.body.appendChild(pop);
+
+  // ---- countdown ----
+  var timeEl = b.querySelector("#pr-time"), peT = pop.querySelector("#pr-pe-t"), timer = null;
+  function tick() {
+    var ms = PR_END.getTime() - Date.now();
+    if (ms <= 0) { clearInterval(timer); b.hidden = true; closePop(); return; }
+    var s = Math.floor(ms / 1000), d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60), sc = s % 60;
+    timeEl.textContent = d + "d " + pad(h) + ":" + pad(m) + ":" + pad(sc);
+    peT.textContent = "Ends in " + d + "d " + pad(h) + "h " + pad(m) + "m " + pad(sc) + "s";
+  }
+  tick(); timer = setInterval(tick, 1000);
+
+  // ---- open / close ----
+  var lastFocus = null, closeBtn = pop.querySelector("#pr-close"), note = pop.querySelector("#pr-note");
+  function openPop() { lastFocus = document.activeElement; note.textContent = ""; pop.classList.add("open"); setTimeout(function () { closeBtn.focus(); }, 30); }
+  function closePop() { if (!pop.classList.contains("open")) return; pop.classList.remove("open"); if (lastFocus && lastFocus.focus) lastFocus.focus(); }
+  b.querySelector("#pr-open").addEventListener("click", openPop);
+  b.querySelector("#pr-x").addEventListener("click", function () { b.hidden = true; }); // hides until the next reload
+  closeBtn.addEventListener("click", closePop);
+  pop.addEventListener("click", function (e) { if (e.target === pop) closePop(); });
+  document.addEventListener("keydown", function (e) {
+    if (!pop.classList.contains("open")) return;
+    if (e.key === "Escape") { closePop(); return; }
+    if (e.key === "Tab") { // keep focus inside the dialog
+      var f = pop.querySelectorAll("button"); if (!f.length) return;
+      var first = f[0], last = f[f.length - 1];
+      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+    }
+  });
+  // checkout hook: replace this with the real purchase flow
+  window.markdPromo = window.markdPromo || { onChoose: function (plan) { note.textContent = "This is a demo, so checkout isn\u2019t connected here."; } };
+  pop.addEventListener("click", function (e) { var t = e.target.closest && e.target.closest(".pr-buy"); if (t) window.markdPromo.onChoose(t.dataset.plan); });
+})();
+</script>
+
 </body>
 </html>
